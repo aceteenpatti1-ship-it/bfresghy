@@ -1120,16 +1120,6 @@ class WebViewStore(private val appContext: Context) {
         }
     }
 
-    fun getCompletedXBrowserIds(): Set<String> =
-        holders.values.filter { it.xBrowserCompleted }.map { it.browserId }.toSet()
-
-    fun resetXCycleState() {
-        holders.values.forEach { holder ->
-            holder.xBrowserCompleted = false
-            holder.xPrivacyClickedCycleId = -1L
-        }
-    }
-
     private fun attachClients(
         webView: WebView,
         browserId: String,

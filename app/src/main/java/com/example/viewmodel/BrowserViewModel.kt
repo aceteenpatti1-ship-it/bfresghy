@@ -178,7 +178,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var lastHandledXSignupOtpKey = ""
     private var lastHandledX2faOtpKey = ""
     private var lastResetXCycleId = -1L
-    private var lastOpenedXBrowserId: String? = null
     private val routingMutex = Mutex()
     private val geoSyncJobs = ConcurrentHashMap<String, Job>()
     private val routingJobsByBrowser = ConcurrentHashMap<String, Job>()
@@ -197,24 +196,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             TelegramAutomationBus.state.collect { st ->
                 if (st.xAutoEnabled) {
                     if (st.xPhase == XAutomationPhase.WAIT_MMX_CREDS && st.xCycleId != lastResetXCycleId) {
-                        val isSubsequentCycle = lastResetXCycleId > 0L
                         lastResetXCycleId = st.xCycleId
                         lastPreparedXCycleId = -1L
                         lastHandledXSignupOtpKey = ""
                         lastHandledX2faOtpKey = ""
                         isFinishingXChainStep = false
-                        if (isSubsequentCycle) {
-                            val completedIds = (webViewStore.getCompletedXBrowserIds() + listOfNotNull(lastOpenedXBrowserId)).toSet()
-                            lastOpenedXBrowserId = null
-                            webViewStore.resetXCycleState()
-                            if (completedIds.isNotEmpty()) {
-                                viewModelScope.launch {
-                                    cleanupCompletedXBrowsersForFreshCycle(completedIds)
-                                }
-                            }
-                        } else {
-                            webViewStore.resetXCycleState()
-                        }
                     }
                     when (st.xPhase) {
                         XAutomationPhase.X_SIGNUP -> {
@@ -1497,7 +1483,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             lastHandledXSignupOtpKey = ""
             lastHandledX2faOtpKey = ""
             lastResetXCycleId = -1L
-            lastOpenedXBrowserId = null
             isFinishingXChainStep = false
 
             // Disable per-browser IG Auto so IG and xAuto flows never collide
@@ -1512,7 +1497,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
-            webViewStore.resetXCycleState()
             TelegramAutomationBus.setXAutoEnabled(getApplication(), true)
             webViewStore.updateXAutoForAll(true)
             _events.tryEmit(BrowserActionEvent.OpenTelegramVault("#@Master_MIne_Income_1BOT", popupMode = true))
@@ -1522,24 +1506,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             lastHandledXSignupOtpKey = ""
             lastHandledX2faOtpKey = ""
             lastResetXCycleId = -1L
-            lastOpenedXBrowserId = null
             isFinishingXChainStep = false
-            webViewStore.resetXCycleState()
             TelegramAutomationBus.setXAutoEnabled(getApplication(), false)
             webViewStore.updateXAutoForAll(false)
             _events.tryEmit(BrowserActionEvent.Message("xAuto OFF"))
-        }
-    }
-
-    private suspend fun cleanupCompletedXBrowsersForFreshCycle(completedIds: Set<String>) {
-        completedIds.forEach { bId ->
-            val exists = _browserSessions.value.any { it.id == bId }
-            if (!exists) return@forEach
-            if (_browserSessions.value.size > 1) {
-                closeBrowser(bId)
-            } else {
-                clearSpecificBrowserOnly(bId)
-            }
         }
     }
 
@@ -1570,7 +1540,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         isFinishingXChainStep = false
         addBrowser("", chosenPreset, chosenPhone)
-        lastOpenedXBrowserId = _activeBrowserId.value
         webViewStore.updateXAutoForAll(true)
         navigateToUrl(url)
     }
