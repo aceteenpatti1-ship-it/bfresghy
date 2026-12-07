@@ -787,7 +787,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             target.shieldEnabled || target.utlsEnabled || target.proxyEnabled
         )
         syncSanitizerHeaderProfileImmediately(target)
-        TelegramAutomationBus.setAutoEnabled(getApplication(), target.autoEnabled)
+        if (!TelegramAutomationBus.snapshot().xAutoEnabled) {
+            TelegramAutomationBus.setAutoEnabled(getApplication(), target.autoEnabled)
+        }
 
         routingJobsByBrowser[browserId]?.cancel()
         routingJobsByBrowser[browserId] = viewModelScope.launch(Dispatchers.IO) {
@@ -1538,7 +1540,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             it.platform == BrowserPlatform.ANDROID && !it.engineLabel.equals("Gecko", ignoreCase = true)
         }.ifEmpty { compatiblePresets }.randomOrNull() ?: pickNextDifferentBrowserPreset()
 
-        isFinishingXChainStep = false
         addBrowser("", chosenPreset, chosenPhone)
         webViewStore.updateXAutoForAll(true)
         navigateToUrl(url)
@@ -1601,24 +1602,39 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val browser = currentBrowser() ?: return
         if (!TelegramAutomationBus.snapshot().xAutoEnabled || isFinishingXChainStep) return
         isFinishingXChainStep = true
-        val tState = _tunnelStatesByBrowser.value[browser.id]
+        val failedBrowserId = browser.id
+        val tState = _tunnelStatesByBrowser.value[failedBrowserId]
         if (tState is TunnelState.Connected) {
-            tunnelManagerFor(browser.id).markCurrentNodeFlagged()
+            tunnelManagerFor(failedBrowserId).markCurrentNodeFlagged()
         }
         viewModelScope.launch {
             runCatching {
-                if (_browserSessions.value.size > 1) {
-                    closeBrowser(browser.id)
+                val curSnapshot = TelegramAutomationBus.snapshot()
+                if (curSnapshot.xEmail.isNotBlank() && curSnapshot.xUsername.isNotBlank() && curSnapshot.xPassword.isNotBlank()) {
+                    val nextState = TelegramAutomationBus.retryXSameCredsAfterHumanVerification(getApplication(), reason)
+                    lastResetXCycleId = nextState.xCycleId
+                    lastPreparedXCycleId = nextState.xCycleId
+                    lastHandledXSignupOtpKey = ""
+                    lastHandledX2faOtpKey = ""
+                    openNewMobileBrowserForX("https://x.com/login")
+                    closeBrowser(failedBrowserId)
+                    _events.tryEmit(
+                        BrowserActionEvent.Message("$reason — retrying in new browser with same info", isError = true)
+                    )
                 } else {
-                    clearSpecificBrowserOnly(browser.id)
-                }
-                lastPreparedXCycleId = -1L
-                lastHandledXSignupOtpKey = ""
-                lastHandledX2faOtpKey = ""
-                TelegramAutomationBus.resetXFlow(getApplication(), reason)
-                _events.tryEmit(BrowserActionEvent.Message("$reason — restarting from beginning", isError = true))
-                if (!TelegramAutomationBus.isTelegramOpen()) {
-                    _events.tryEmit(BrowserActionEvent.OpenTelegramVault("#@Master_MIne_Income_1BOT", popupMode = true))
+                    if (_browserSessions.value.size > 1) {
+                        closeBrowser(failedBrowserId)
+                    } else {
+                        clearSpecificBrowserOnly(failedBrowserId)
+                    }
+                    lastPreparedXCycleId = -1L
+                    lastHandledXSignupOtpKey = ""
+                    lastHandledX2faOtpKey = ""
+                    TelegramAutomationBus.resetXFlow(getApplication(), reason)
+                    _events.tryEmit(BrowserActionEvent.Message("$reason — restarting from beginning", isError = true))
+                    if (!TelegramAutomationBus.isTelegramOpen()) {
+                        _events.tryEmit(BrowserActionEvent.OpenTelegramVault("#@Master_MIne_Income_1BOT", popupMode = true))
+                    }
                 }
             }
             isFinishingXChainStep = false

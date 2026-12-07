@@ -683,6 +683,33 @@ object TelegramAutomationBus {
         }
     }
 
+    fun retryXSameCredsAfterHumanVerification(context: Context, reason: String): AutomationBridgeState {
+        ensureInitialized(context)
+        synchronized(lock) {
+            val cur = _state.value
+            if (!cur.xAutoEnabled || cur.xEmail.isBlank() || cur.xUsername.isBlank() || cur.xPassword.isBlank()) {
+                return resetXFlow(context, reason)
+            }
+            val nextCycle = cur.xCycleId + 1L
+            val next = cur.copy(
+                xAutoEnabled = true,
+                xPhase = XAutomationPhase.X_SIGNUP,
+                xCycleId = nextCycle,
+                xSignupOtp = "",
+                x2faOtp = "",
+                xLastFilledSignupOtp = "",
+                xLastFilled2faOtp = "",
+                x2faKey = "",
+                x2faTotpCode = "",
+                xCookies = "",
+                x2faOtpRetryNonce = 0L,
+                statusMessage = "$reason — retrying in new browser..."
+            )
+            _state.value = next
+            return next
+        }
+    }
+
     private fun mergeBlockedJson(aJson: String, bJson: String, extraCode: String = ""): String {
         val set = LinkedHashSet<String>()
         runCatching {

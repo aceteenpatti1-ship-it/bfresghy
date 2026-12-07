@@ -55,10 +55,16 @@ object TelegramAutomationScript {
                       const xRetry = typeof window.__tgBridgeState.x2faOtpRetryNonce === 'number' ? window.__tgBridgeState.x2faOtpRetryNonce : 0;
                       const xPh = window.__tgBridgeState.xPhase || 'IDLE';
                       if ((xPh === 'WAIT_MMX_CREDS' && xCid !== window.__tgLastXCycleId) ||
+                          (xPh === 'X_SIGNUP' && xCid !== window.__tgLastXCycleId) ||
                           (xPh === 'NEED_X_2FA_OTP' && xRetry !== window.__tgLastXRetryNonce) ||
                           (xPh === 'SEND_MMX_2FA_AND_COOKIES' && window.__tgLastXPhase !== 'SEND_MMX_2FA_AND_COOKIES')) {
                         window.__tgRunToken++;
                         window.__tgBusy = false;
+                        if (xPh === 'X_SIGNUP') {
+                          window.__tgLastXCycleId = xCid;
+                          window.__tgLastXRetryNonce = -1;
+                          window.__tgLastXPhase = 'X_SIGNUP';
+                        }
                       }
                       if (typeof window.__tgCheckAndDispatch === 'function') {
                         window.__tgCheckAndDispatch();
@@ -135,7 +141,8 @@ object TelegramAutomationScript {
                     const r = c.getBoundingClientRect();
                     return r.width > 40 && r.height > 40 && r.right > 10 && r.left < (window.innerWidth || 500);
                   });
-                  return fallback.length > 0 ? fallback[fallback.length - 1] : null;
+                  if (fallback.length > 0) return fallback[fallback.length - 1];
+                  return document.querySelector('.chat.active') || document.querySelector('#column-center .chat');
                 }
 
                 function isRealTelegramButton(el) {
@@ -207,8 +214,11 @@ object TelegramAutomationScript {
 
                 function extractSixDigitCodesFromText(text) {
                   if (!text) return [];
+                  const cleaned = String(text)
+                    .replace(/[\u200B-\u200F\uFEFF\u00AD]/g, '')
+                    .replace(/\u00A0/g, ' ');
                   const reOtp = /(?:^|[^0-9])([0-9]{6})(?=$|[^0-9])/g;
-                  return [...text.matchAll(reOtp)].map(m => m[1].trim());
+                  return [...cleaned.matchAll(reOtp)].map(m => m[1].trim());
                 }
 
                 function getButtonTextWithEmoji(el) {
@@ -256,7 +266,9 @@ object TelegramAutomationScript {
 
                 function getActiveIncomingBubbles() {
                   const scope = getActiveChatContainer() || document;
-                  return [...scope.querySelectorAll('.bubble:not(.is-out)')].filter(b => b.isConnected);
+                  return [...scope.querySelectorAll('.bubble:not(.is-out)')].filter(b =>
+                    b.isConnected && !b.classList.contains('service') && !b.classList.contains('is-date')
+                  );
                 }
 
                 function isInRecentBubblesOrKeyboard(el, bubbleCount = 3) {
@@ -1319,14 +1331,14 @@ object TelegramAutomationScript {
                     const codeEls = bubble.querySelectorAll('code, pre, .monospace-text, [class*="monospace"], strong, b');
                     codeEls.forEach(el => {
                       if (el.closest('.time, .time-inner, .message-time, .reply-markup, .InlineButtons')) return;
-                      const t = (el.innerText || el.textContent || '').trim();
+                      const t = (el.textContent || el.innerText || '').trim();
                       extractSixDigitCodesFromText(t).forEach(addCode);
                     });
                   } catch (_) {}
                   const cleanTxt = extractCleanTextFromBubbleX(bubble);
                   extractSixDigitCodesFromText(cleanTxt).forEach(addCode);
-                  const raw = (bubble.innerText || bubble.textContent || '');
-                  const splitTimeRaw = raw.replace(/([0-9]{6})(?=(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?)/gi, '$1 ');
+                  const raw = (bubble.textContent || bubble.innerText || '').replace(/[\u200B-\u200F\uFEFF\u00AD]/g, '');
+                  const splitTimeRaw = raw.replace(/([0-9]{6})(?=(?:edited\s*)?(?:[01]?\d|2[0-3]):[0-5]\d(?:\s*[AP]M)?)/gi, '$1 ');
                   extractSixDigitCodesFromText(splitTimeRaw).forEach(addCode);
                   return [...new Set(codes)];
                 }
@@ -1878,6 +1890,33 @@ object TelegramAutomationScript {
                   }
                 }
 
+                function isActiveChatUpdatingX() {
+                  const scope = getActiveChatContainer();
+                  const topbar = scope ? scope.querySelector('.topbar, .chat-info') : null;
+                  const txt = topbar ? (topbar.innerText || topbar.textContent || '') : '';
+                  return /\bupdating\b/i.test(txt);
+                }
+
+                function getIncomingBubblesAfterLastOtpRequestX(isExtra2fa) {
+                  const scope = getActiveChatContainer() || document;
+                  const allBubbles = [...scope.querySelectorAll('.bubble')].filter(b =>
+                    b.isConnected && !b.classList.contains('service') && !b.classList.contains('is-date')
+                  );
+                  const reqRegex = isExtra2fa ? /get\s*extra\s*2fa\s*code/i : /get\s*code/i;
+                  let lastReqIdx = -1;
+                  for (let i = allBubbles.length - 1; i >= 0; i--) {
+                    const b = allBubbles[i];
+                    if (!b.classList.contains('is-out')) continue;
+                    const txt = (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (reqRegex.test(txt) && (isExtra2fa || !/extra\s*2fa/i.test(txt))) {
+                      lastReqIdx = i;
+                      break;
+                    }
+                  }
+                  if (lastReqIdx < 0) return [];
+                  return allBubbles.slice(lastReqIdx + 1).filter(b => !b.classList.contains('is-out'));
+                }
+
                 async function runXTakslyXOtpFlow(isExtra2fa, myToken) {
                   const takslyTerms = ['taksly', 'taskl1', 'taskl1_bot'];
                   logTg(isExtra2fa ? 'xAuto: Switching to Taksly for extra 2FA OTP...' : 'xAuto: Switching to Taksly for X signup OTP...', 'INFO');
@@ -1892,7 +1931,7 @@ object TelegramAutomationScript {
 
                   const st = readBridgeState();
                   const savedBlocked = Array.isArray(st.xBlockedOtps) ? st.xBlockedOtps : [];
-                  const blockedOldCodes = new Set(
+                  const persistedBlocked = new Set(
                     [
                       st.xSignupOtp,
                       st.xLastFilledSignupOtp,
@@ -1902,6 +1941,33 @@ object TelegramAutomationScript {
                     ].filter(c => /^[0-9]{6}$/.test(String(c)))
                   );
 
+                  // If Taksly already replied with a fresh unblocked OTP after our latest request bubble, capture it right away!
+                  const existingAfterReq = getIncomingBubblesAfterLastOtpRequestX(isExtra2fa);
+                  if (existingAfterReq.length > 0) {
+                    const readyCodes = [];
+                    existingAfterReq.forEach(b => {
+                      extractXBubbleOtpCodes(b).forEach(c => {
+                        if (!persistedBlocked.has(c)) readyCodes.push(c);
+                      });
+                    });
+                    if (readyCodes.length > 0) {
+                      const alreadyArrivedOtp = readyCodes[readyCodes.length - 1];
+                      persistedBlocked.add(alreadyArrivedOtp);
+                      logTg((isExtra2fa ? 'Captured existing 2FA OTP: ' : 'Captured existing X Signup OTP: ') + alreadyArrivedOtp, 'SUCCESS');
+                      if (isExtra2fa) {
+                        if (window.AndroidTgBridge && typeof window.AndroidTgBridge.onX2faOtpCaptured === 'function') {
+                          window.AndroidTgBridge.onX2faOtpCaptured(alreadyArrivedOtp, JSON.stringify([...persistedBlocked]));
+                        }
+                      } else {
+                        if (window.AndroidTgBridge && typeof window.AndroidTgBridge.onXSignupOtpCaptured === 'function') {
+                          window.AndroidTgBridge.onXSignupOtpCaptured(alreadyArrivedOtp, JSON.stringify([...persistedBlocked]));
+                        }
+                      }
+                      return;
+                    }
+                  }
+
+                  const blockedOldCodes = new Set(persistedBlocked);
                   const allOtpsBefore = getAllActiveIncomingOtpCodesX();
                   allOtpsBefore.forEach(c => blockedOldCodes.add(c));
 
@@ -1943,12 +2009,12 @@ object TelegramAutomationScript {
 
                   for (let attempt = 0; attempt < 110; attempt++) {
                     if (!isXAutoActive(myToken)) return;
-                    if (Date.now() - clickedAt < 1400) {
-                      await sleep(400);
+                    if (Date.now() - clickedAt < 1000) {
+                      await sleep(350);
                       continue;
                     }
-                    if ((document.body.innerText || '').includes('Updating')) {
-                      await sleep(800);
+                    if (isActiveChatUpdatingX()) {
+                      await sleep(700);
                       continue;
                     }
 
@@ -1958,12 +2024,22 @@ object TelegramAutomationScript {
                       extractXBubbleOtpCodes(b).forEach(c => freshBubbleCodes.push(c));
                     });
 
+                    const afterReqBubbles = getIncomingBubblesAfterLastOtpRequestX(isExtra2fa);
+                    const afterReqCodes = [];
+                    afterReqBubbles.forEach(b => {
+                      extractXBubbleOtpCodes(b).forEach(c => {
+                        if (!blockedOldCodes.has(c)) afterReqCodes.push(c);
+                      });
+                    });
+
                     const freshFromNewBubbles = freshBubbleCodes.filter(c => !blockedOldCodes.has(c));
                     const currentSnapshot = getChatSnapshotCount();
                     const allCurrentCodes = getAllActiveIncomingOtpCodesX();
-                    const chatChanged = currentSnapshot !== snapshotBeforeClick || freshBubbles.length > 0 || allCurrentCodes.length > codeCountBeforeClick;
+                    const chatChanged = currentSnapshot !== snapshotBeforeClick || freshBubbles.length > 0 || afterReqBubbles.length > 0 || allCurrentCodes.length > codeCountBeforeClick;
 
-                    let chosenOtp = freshFromNewBubbles.length > 0 ? freshFromNewBubbles[freshFromNewBubbles.length - 1] : null;
+                    let chosenOtp = freshFromNewBubbles.length > 0
+                      ? freshFromNewBubbles[freshFromNewBubbles.length - 1]
+                      : (afterReqCodes.length > 0 ? afterReqCodes[afterReqCodes.length - 1] : null);
                     if (!chosenOtp && chatChanged) {
                       const fallbackFresh = allCurrentCodes.filter(c => !blockedOldCodes.has(c));
                       if (fallbackFresh.length > 0) chosenOtp = fallbackFresh[fallbackFresh.length - 1];
@@ -1983,9 +2059,13 @@ object TelegramAutomationScript {
                       }
                       return;
                     }
-                    await sleep(1400);
+                    await sleep(1100);
                   }
-                  logTg('xAuto timeout waiting for fresh X OTP.', 'ERROR');
+                  logTg('xAuto timeout waiting for fresh X OTP; will re-check.', 'WARN');
+                  setTimeout(() => {
+                    window.__tgLastXPhase = '';
+                    window.__tgLastXRetryNonce = -1;
+                  }, 1500);
                 }
 
                 async function runXMasterMineCompletionFlow(key2fa, cookies, myToken) {

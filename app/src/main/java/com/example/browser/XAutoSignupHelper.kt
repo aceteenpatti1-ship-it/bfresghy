@@ -228,6 +228,9 @@ object XAutoSignupHelper {
                       el.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
                     }
                     el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+                    try {
+                      el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, key: '0' }));
+                    } catch (_) {}
                     el.dispatchEvent(new Event('blur', { bubbles: true }));
                     return true;
                   } catch (_) {
@@ -553,7 +556,13 @@ object XAutoSignupHelper {
                       return r.width >= 80 && r.height >= 80 && r.bottom > 0 && r.top < vh;
                     });
                     const explicitHumanPrompt =
-                      /(?:confirm|verify|prove)\s+you(?:'|’|\s+a)?re\s+(?:a\s+)?human/i.test(lowText) ||
+                      /(?:continue|confirm|verify|prove)\s+you(?:'|’|\s+a)?re\s+(?:a\s+)?human/i.test(lowText) ||
+                      lowText.includes("you're human") ||
+                      lowText.includes('you’re human') ||
+                      lowText.includes("you're a human") ||
+                      lowText.includes('you’re a human') ||
+                      lowText.includes('you are human') ||
+                      lowText.includes('you are a human') ||
                       lowText.includes("confirm you're human") ||
                       lowText.includes('confirm you’re human') ||
                       lowText.includes('confirm you are human') ||
@@ -771,7 +780,8 @@ object XAutoSignupHelper {
                       const has2faEmailCodePrompt =
                         !isLoginVerificationUrl ||
                         lowText.includes('we sent you a code') ||
-                        lowText.includes('verification code sent to');
+                        lowText.includes('verification code sent to') ||
+                        lowText.includes('enter the verification code');
                       if (has2faEmailCodePrompt && !st.x2faKey) {
                         const otpInput = findInputMatching((ctx, inp) =>
                           ctx.includes('code') || ctx.includes('otp') || inp.type === 'tel' || inp.type === 'number' || inp.type === 'text'
