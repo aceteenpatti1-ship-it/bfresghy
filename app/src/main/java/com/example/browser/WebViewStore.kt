@@ -1763,11 +1763,13 @@ class WebViewStore(private val appContext: Context) {
         val profile = getOrCreateProfile(browserId)
         val currentEpoch = profileEpochForBrowser(browserId)
         val browserHolders = holders.entries.filter { it.value.browserId == browserId }.toList()
+        val shouldClearWebViewCache = !isMultiProfileSupported() &&
+            holders.values.none { it.browserId != browserId }
         browserHolders.forEach { (k, holder) ->
             runCatching { holder.fingerprintScriptHandler?.remove() }
             runCatching { holder.desktopViewportScriptHandler?.remove() }
             holders.remove(k)
-            detachAndDestroyWebView(holder.webView, clearAllData = true)
+            detachAndDestroyWebView(holder.webView, clearAllData = shouldClearWebViewCache)
         }
         runCatching {
             cm.removeAllCookies { cm.flush() }

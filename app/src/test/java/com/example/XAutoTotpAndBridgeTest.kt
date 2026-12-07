@@ -90,6 +90,8 @@ class XAutoTotpAndBridgeTest {
         assertTrue(tgJs.contains("Master_MIne_Income_1BOT"))
         assertTrue(tgJs.contains("tapTelegramButton"))
         assertTrue(tgJs.contains("getActiveChatContainer"))
+        assertTrue(tgJs.contains("__tgScanXOtpNow"))
+        assertTrue(tgJs.contains("scanAndSubmitXOtpIfPresent"))
     }
 
     private fun encodeVersion3Mask0ByteQr(text: String): Array<BooleanArray> {

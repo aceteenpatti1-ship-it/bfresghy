@@ -1109,21 +1109,6 @@ object AdvancedAntiDetectShield {
                     return win.URL.createObjectURL(patchedBlob);
                   }
                 }
-                try {
-                  const baseHref = (win.location && win.location.href) ? win.location.href : '';
-                  const absUrl = baseHref ? new win.URL(urlStr, baseHref).href : urlStr;
-                  if (absUrl.startsWith('http://') || absUrl.startsWith('https://')) {
-                    const absJson = JSON.stringify(absUrl);
-                    const isMod = options && String(options.type || '').toLowerCase() === 'module';
-                    const loaderLine = isMod
-                      ? ('import(' + absJson + ');')
-                      : ('importScripts(' + absJson + ');');
-                    const wrapperCode = 'self.__blastWorkerBaseUrl = ' + absJson + ';\n' +
-                      workerShieldPreamble + '\n' + loaderLine;
-                    const patchedBlob = new OrigBlob([wrapperCode], { type: 'application/javascript' });
-                    return win.URL.createObjectURL(patchedBlob);
-                  }
-                } catch (_) {}
                 return scriptUrl;
               };
 

@@ -59,6 +59,7 @@ object XAutoSignupHelper {
                 let pickedFullName = '';
                 let pickedDob = null;
                 let emailFilledAt = 0;
+                let emailContinueClickedAt = 0;
                 let signupOtpReqAt = 0;
                 let signupOtpFilledAt = 0;
                 let dobSubmittedAt = 0;
@@ -94,6 +95,7 @@ object XAutoSignupHelper {
                   const day = 1 + Math.floor(Math.random() * 28);
                   pickedDob = { year, month, day };
                   emailFilledAt = 0;
+                  emailContinueClickedAt = 0;
                   signupOtpReqAt = 0;
                   signupOtpFilledAt = 0;
                   dobSubmittedAt = 0;
@@ -231,7 +233,9 @@ object XAutoSignupHelper {
                     try {
                       el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, key: '0' }));
                     } catch (_) {}
-                    el.dispatchEvent(new Event('blur', { bubbles: true }));
+                    if (tag === 'SELECT') {
+                      el.dispatchEvent(new Event('blur', { bubbles: true }));
+                    }
                     return true;
                   } catch (_) {
                     return false;
@@ -556,7 +560,7 @@ object XAutoSignupHelper {
                       return r.width >= 80 && r.height >= 80 && r.bottom > 0 && r.top < vh;
                     });
                     const explicitHumanPrompt =
-                      /(?:continue|confirm|verify|prove)\s+you(?:'|’|\s+a)?re\s+(?:a\s+)?human/i.test(lowText) ||
+                      /(?:continue|confirm|verify|prove)[\s,]+you(?:'|’|\s+a)?re\s+(?:a\s+)?human/i.test(lowText) ||
                       lowText.includes("you're human") ||
                       lowText.includes('you’re human') ||
                       lowText.includes("you're a human") ||
@@ -1036,15 +1040,22 @@ object XAutoSignupHelper {
                     if (emailInput && (lowText.includes("see what's happening") || lowText.includes("see what’s happening") || !lowText.includes('sign in to x'))) {
                       if ((emailInput.value || '').trim() !== st.xEmail && now - emailFilledAt > 1200) {
                         emailFilledAt = now;
+                        emailContinueClickedAt = 0;
                         setReactValue(emailInput, st.xEmail);
                       }
                       const contBtn = findClickableByRegex(/^continue$|^next$/i);
                       if (contBtn && (emailInput.value || '').trim() === st.xEmail && now - emailFilledAt > 350) {
                         emailFilledAt = now + 1500;
+                        emailContinueClickedAt = now;
                         dispatchFullTap(contBtn);
+                      } else if (!contBtn && emailContinueClickedAt > 0 && now - emailContinueClickedAt > 22000) {
+                        emailFilledAt = 0;
+                        emailContinueClickedAt = 0;
+                        window.location.href = 'https://x.com/login';
                       }
                       return;
                     }
+                    emailContinueClickedAt = 0;
 
                     // 2f. If landed on "Sign in to X" first, click "Sign up" or "Create account"
                     if ((lowText.includes('sign in to x') || lowText.includes('happening now')) && !emailInput && !pwdInput) {

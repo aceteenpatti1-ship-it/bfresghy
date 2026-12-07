@@ -504,7 +504,9 @@ class TelegramActivity : ComponentActivity() {
         @JavascriptInterface
         fun getStateJson(): String {
             val latest = TelegramBridgeClient.getState(this@TelegramActivity)
-            bridgeState.value = latest
+            runOnUiThread {
+                bridgeState.value = latest
+            }
             return latest.toJsonString()
         }
 
@@ -635,6 +637,15 @@ class TelegramActivity : ComponentActivity() {
                 if (latest != bridgeState.value) {
                     bridgeState.value = latest
                     pushStateToWebView()
+                } else if (
+                    latest.xAutoEnabled &&
+                    (latest.xPhase == XAutomationPhase.NEED_X_2FA_OTP ||
+                        latest.xPhase == XAutomationPhase.NEED_X_SIGNUP_OTP)
+                ) {
+                    telegramWebView?.evaluateJavascript(
+                        "if (typeof window.__tgScanXOtpNow === 'function') { window.__tgScanXOtpNow(); }",
+                        null
+                    )
                 }
                 delay(if (latest.autoEnabled || latest.xAutoEnabled) 350L else 1200L)
             }

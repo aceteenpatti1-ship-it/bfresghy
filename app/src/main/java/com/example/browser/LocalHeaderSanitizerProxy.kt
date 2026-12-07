@@ -266,8 +266,11 @@ class LocalHeaderSanitizerProxy(
         val remoteIn = BufferedInputStream(remoteSock.getInputStream(), 32 * 1024)
         val remoteOut = remoteSock.getOutputStream()
 
+        var requestIndex = 0
+        var lastExchangeAt = System.currentTimeMillis()
         while (true) {
             val reqHeaderBytes = readHeaderBlock(clientIn) ?: break
+            val idleGapMs = System.currentTimeMillis() - lastExchangeAt
             val reqText = String(reqHeaderBytes, StandardCharsets.ISO_8859_1)
             val reqLines = reqText.split("\r\n", "\n").filter { it.isNotEmpty() }
             if (reqLines.isEmpty()) break
@@ -299,6 +302,10 @@ class LocalHeaderSanitizerProxy(
             val isUpgradeReq = rawHeaderPairs.any {
                 it.first.equals("Upgrade", ignoreCase = true)
             }
+            val reqWantsClose = rawHeaderPairs.any {
+                it.first.equals("Connection", ignoreCase = true) &&
+                    it.second.contains("close", ignoreCase = true)
+            }
 
             val sanitizedHeaders = sanitizeHttpHeaders(rawHeaderPairs, profile)
             val rebuiltReq = buildString {
@@ -318,7 +325,9 @@ class LocalHeaderSanitizerProxy(
             remoteOut.flush()
 
             // Read response(s) (skip informational 1xx except 101 Switching Protocols)
-            var closeAfter = false
+            var closeAfter = reqWantsClose ||
+                (method != "GET" && method != "HEAD" && method != "OPTIONS") ||
+                (requestIndex > 0 && idleGapMs > 4_000L)
             while (true) {
                 val respHeaderBytes = readHeaderBlock(remoteIn) ?: return
                 val respText = String(respHeaderBytes, StandardCharsets.ISO_8859_1)
@@ -340,15 +349,7 @@ class LocalHeaderSanitizerProxy(
 
                 val respHeaders = parseHeaderLines(respLines.drop(1))
                 val cleanRespHeaders = sanitizeResponseHeaders(respHeaders, profile)
-                val rebuiltResp = buildString {
-                    append(statusLine).append("\r\n")
-                    cleanRespHeaders.forEach { (k, v) ->
-                        append(k).append(": ").append(v).append("\r\n")
-                    }
-                    append("\r\n")
-                }
-                clientOut.write(rebuiltResp.toByteArray(StandardCharsets.ISO_8859_1))
-
+                val connHdr = cleanRespHeaders.firstOrNull { it.first.equals("Connection", ignoreCase = true) }?.second.orEmpty()
                 val respChunked = cleanRespHeaders.any {
                     it.first.equals("Transfer-Encoding", ignoreCase = true) &&
                         it.second.contains("chunked", ignoreCase = true)
@@ -357,6 +358,27 @@ class LocalHeaderSanitizerProxy(
                     it.first.equals("Content-Length", ignoreCase = true)
                 }?.second?.toLongOrNull() ?: -1L
                 val noBody = method == "HEAD" || statusCode == 204 || statusCode == 304
+                if (connHdr.contains("close", ignoreCase = true) ||
+                    (!noBody && !respChunked && respLen < 0L) ||
+                    hasCrossBrowserMismatch(initialProfile.browserId, activeProfile.browserId)
+                ) {
+                    closeAfter = true
+                }
+
+                val rebuiltResp = buildString {
+                    append(statusLine).append("\r\n")
+                    cleanRespHeaders.forEach { (k, v) ->
+                        if (closeAfter && (k.equals("Connection", ignoreCase = true) || k.equals("Keep-Alive", ignoreCase = true))) {
+                            return@forEach
+                        }
+                        append(k).append(": ").append(v).append("\r\n")
+                    }
+                    if (closeAfter) {
+                        append("Connection: close\r\n")
+                    }
+                    append("\r\n")
+                }
+                clientOut.write(rebuiltResp.toByteArray(StandardCharsets.ISO_8859_1))
 
                 if (!noBody) {
                     if (respChunked) {
@@ -369,15 +391,10 @@ class LocalHeaderSanitizerProxy(
                     }
                 }
                 clientOut.flush()
-
-                val connHdr = cleanRespHeaders.firstOrNull { it.first.equals("Connection", ignoreCase = true) }?.second.orEmpty()
-                if (connHdr.contains("close", ignoreCase = true) ||
-                    hasCrossBrowserMismatch(initialProfile.browserId, activeProfile.browserId)
-                ) {
-                    closeAfter = true
-                }
                 break
             }
+            requestIndex++
+            lastExchangeAt = System.currentTimeMillis()
             if (closeAfter) break
         }
     }
